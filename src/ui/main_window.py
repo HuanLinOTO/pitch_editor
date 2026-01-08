@@ -139,6 +139,7 @@ class MainWindow(QMainWindow):
         # Playback state
         self.is_playing = False
         self.playback_position = 0.0  # seconds
+        self._pending_scene_rebuild = False  # Flag for deferred scene rebuild
 
         # Position update timer (for UI updates when playing)
         self.position_timer = QTimer()
@@ -591,6 +592,12 @@ class MainWindow(QMainWindow):
         self.toolbar.set_playing(False)
         self.audio_player.pause()
         self.position_timer.stop()
+        
+        # Handle deferred scene rebuild
+        if self._pending_scene_rebuild:
+            self._pending_scene_rebuild = False
+            if self.project:
+                self.piano_roll.scene_.rebuild_scene()
 
     def _on_stop(self):
         """Stop playback."""
@@ -600,6 +607,12 @@ class MainWindow(QMainWindow):
         self.position_timer.stop()
         self.playback_position = 0.0
         self._update_cursor()
+        
+        # Handle deferred scene rebuild
+        if self._pending_scene_rebuild:
+            self._pending_scene_rebuild = False
+            if self.project:
+                self.piano_roll.scene_.rebuild_scene()
 
     def _on_rewind(self):
         """Rewind playback."""
@@ -645,14 +658,28 @@ class MainWindow(QMainWindow):
 
     def _update_cursor(self):
         """Update cursor position in views."""
-        self.piano_roll.set_cursor_time(self.playback_position)
-        self.waveform_view.set_cursor_time(self.playback_position)
+        try:
+            self.piano_roll.set_cursor_time(self.playback_position)
+            self.waveform_view.set_cursor_time(self.playback_position)
+        except (RuntimeError, AttributeError) as e:
+            logger.warning(f"Error updating cursor: {e}")
 
     def _on_pitch_changed(self, semitones: float):
         """Handle global pitch change."""
         if self.project:
             self.project.global_pitch_offset = semitones
-            self.piano_roll.scene_.rebuild_scene()
+            self._safe_rebuild_scene()
+
+    def _safe_rebuild_scene(self):
+        """Safely rebuild scene, deferring if playback is active."""
+        if not self.is_playing:
+            try:
+                self.piano_roll.scene_.rebuild_scene()
+            except (RuntimeError, AttributeError) as e:
+                logger.warning(f"Error rebuilding scene: {e}")
+        else:
+            # Schedule rebuild after playback stops
+            self._pending_scene_rebuild = True
 
     def _on_preview(self):
         """Preview current selection with pitch modifications using vocoder."""
@@ -709,7 +736,7 @@ class MainWindow(QMainWindow):
         """Handle tempo change."""
         self.time_ruler.set_tempo(tempo)
         if self.project:
-            self.piano_roll.scene_.rebuild_scene()
+            self._safe_rebuild_scene()
 
     def _on_zoom_changed(self, pps: float, pps_semitone: float):
         """Handle zoom change."""
@@ -787,14 +814,14 @@ class MainWindow(QMainWindow):
             for note in self.project.notes:
                 if note.selected:
                     note.pitch_offset = 0.0
-            self.piano_roll.scene_.rebuild_scene()
+            self._safe_rebuild_scene()
             return
 
         # Escape: Deselect all
         if key == Qt.Key.Key_Escape and self.project:
             for note in self.project.notes:
                 note.selected = False
-            self.piano_roll.scene_.rebuild_scene()
+            self._safe_rebuild_scene()
             return
 
         # Up arrow: Move selected notes up (semitone)
@@ -803,7 +830,7 @@ class MainWindow(QMainWindow):
             for note in self.project.notes:
                 if note.selected:
                     note.pitch_offset += step
-            self.piano_roll.scene_.rebuild_scene()
+            self._safe_rebuild_scene()
             return
 
         # Down arrow: Move selected notes down (semitone)
@@ -812,7 +839,7 @@ class MainWindow(QMainWindow):
             for note in self.project.notes:
                 if note.selected:
                     note.pitch_offset -= step
-            self.piano_roll.scene_.rebuild_scene()
+            self._safe_rebuild_scene()
             return
 
         super().keyPressEvent(event)
