@@ -1,11 +1,65 @@
 """Main entry point for the Pitch Editor application."""
 
 import sys
-from PyQt6.QtWidgets import QApplication
+import traceback
+import logging
+from datetime import datetime
+from pathlib import Path
+from PyQt6.QtWidgets import QApplication, QMessageBox
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPalette, QColor
 
 from src.ui import MainWindow
+
+# Set up logging
+LOG_DIR = Path(__file__).parent.parent / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+LOG_FILE = LOG_DIR / f"pitch_editor_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+
+# Configure logging - only INFO level for our app, WARNING for third-party
+logging.basicConfig(
+    level=logging.DEBUG,
+    format='%(asctime)s - %(levelname)s - %(name)s - %(message)s',
+    handlers=[
+        logging.FileHandler(LOG_FILE, encoding='utf-8'),
+        logging.StreamHandler(sys.stdout)
+    ]
+)
+
+# Reduce noise from third-party libraries
+logging.getLogger('numba').setLevel(logging.WARNING)
+logging.getLogger('torch').setLevel(logging.WARNING)
+logging.getLogger('parselmouth').setLevel(logging.WARNING)
+logging.getLogger('PIL').setLevel(logging.WARNING)
+logging.getLogger('matplotlib').setLevel(logging.WARNING)
+
+logger = logging.getLogger(__name__)
+
+
+def exception_hook(exctype, value, tb):
+    """Global exception handler to catch all unhandled exceptions."""
+    error_msg = ''.join(traceback.format_exception(exctype, value, tb))
+    logger.critical(f"Unhandled exception:\n{error_msg}")
+    print(f"\n{'='*60}\nCRITICAL ERROR:\n{error_msg}{'='*60}\n", file=sys.stderr)
+    
+    # Try to show error dialog if QApplication exists
+    try:
+        app = QApplication.instance()
+        if app:
+            QMessageBox.critical(
+                None, 
+                "Critical Error",
+                f"An unexpected error occurred:\n\n{exctype.__name__}: {value}\n\nCheck log file: {LOG_FILE}"
+            )
+    except:
+        pass
+    
+    # Call the default exception handler
+    sys.__excepthook__(exctype, value, tb)
+
+
+# Install the exception hook
+sys.excepthook = exception_hook
 
 
 def setup_dark_theme(app: QApplication):
@@ -187,6 +241,9 @@ def setup_dark_theme(app: QApplication):
 
 def main():
     """Main entry point."""
+    logger.info("Starting Pitch Editor...")
+    logger.info(f"Log file: {LOG_FILE}")
+    
     # Enable high DPI scaling
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
@@ -200,8 +257,14 @@ def main():
     setup_dark_theme(app)
     
     # Create and show main window
-    window = MainWindow()
-    window.show()
+    try:
+        window = MainWindow()
+        window.show()
+        logger.info("Main window created and shown")
+    except Exception as e:
+        logger.critical(f"Failed to create main window: {e}")
+        traceback.print_exc()
+        return 1
     
     # Load file from command line argument if provided
     if len(sys.argv) > 1:
@@ -210,10 +273,19 @@ def main():
         if file_path.exists() and file_path.suffix.lower() in ['.wav', '.mp3', '.flac', '.ogg']:
             # Delay loading to allow window to fully show
             from PyQt6.QtCore import QTimer
+            logger.info(f"Will load file from command line: {file_path}")
             QTimer.singleShot(100, lambda: window._load_audio_file(str(file_path)))
     
-    sys.exit(app.exec())
+    logger.info("Entering event loop")
+    exit_code = app.exec()
+    logger.info(f"Application exited with code: {exit_code}")
+    return exit_code
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        sys.exit(main())
+    except Exception as e:
+        logger.critical(f"Fatal error in main: {e}")
+        traceback.print_exc()
+        sys.exit(1)

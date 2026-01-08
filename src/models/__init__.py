@@ -139,18 +139,43 @@ class Project:
         global_ratio = 2 ** (self.global_pitch_offset / 12)
         adjusted_f0 = adjusted_f0 * global_ratio
         
-        # Apply per-note adjustments
+        # Apply per-note adjustments with smooth transitions
+        # First pass: calculate target ratios for each frame
+        frame_ratios = np.ones(len(adjusted_f0))
+        
         for note in self.notes:
             if note.pitch_offset != 0:
                 note_ratio = 2 ** (note.pitch_offset / 12)
                 start = note.start_frame
                 end = min(note.end_frame, len(adjusted_f0))
-                # Only adjust voiced regions
-                mask = self.audio.voiced_mask[start:end]
-                adjusted_f0[start:end] = np.where(
-                    mask,
-                    adjusted_f0[start:end] * note_ratio,
-                    adjusted_f0[start:end]
-                )
+                frame_ratios[start:end] = note_ratio
+        
+        # Apply smoothing at transitions
+        # Use a small window to smooth sudden ratio changes
+        smooth_frames = 5  # Number of frames to smooth over (~58ms at 512 hop, 44100 sr)
+        
+        # Find transition points (where ratio changes)
+        ratio_diff = np.diff(frame_ratios)
+        transition_indices = np.where(np.abs(ratio_diff) > 0.001)[0]
+        
+        # Smooth each transition
+        for idx in transition_indices:
+            # Create a smooth transition over smooth_frames
+            start_idx = max(0, idx - smooth_frames // 2)
+            end_idx = min(len(frame_ratios), idx + smooth_frames // 2 + 2)
+            
+            if end_idx - start_idx > 1:
+                # Get values before and after transition
+                val_before = frame_ratios[start_idx]
+                val_after = frame_ratios[end_idx - 1] if end_idx < len(frame_ratios) else frame_ratios[-1]
+                
+                # Linear interpolation for smooth transition
+                transition_len = end_idx - start_idx
+                smooth_values = np.linspace(val_before, val_after, transition_len)
+                frame_ratios[start_idx:end_idx] = smooth_values
+        
+        # Apply ratios only to voiced regions
+        mask = self.audio.voiced_mask
+        adjusted_f0 = np.where(mask, adjusted_f0 * frame_ratios, adjusted_f0)
         
         return adjusted_f0

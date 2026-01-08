@@ -1,10 +1,13 @@
 """Audio playback module using sounddevice."""
 
+import logging
 import numpy as np
 import sounddevice as sd
 from typing import Optional, Callable
 from threading import Thread, Event
 import time
+
+logger = logging.getLogger(__name__)
 
 
 class AudioPlayer:
@@ -142,7 +145,10 @@ class AudioPlayer:
             # Update position callback periodically
             while not self._stop_event.is_set():
                 if self._position_callback:
-                    self._position_callback(self.get_position())
+                    try:
+                        self._position_callback(self.get_position())
+                    except Exception as e:
+                        logger.error(f"Position callback error: {e}")
                 time.sleep(0.03)  # ~30 fps update
                 
                 # Check if finished
@@ -154,7 +160,7 @@ class AudioPlayer:
             self._stream = None
             
         except Exception as e:
-            print(f"Audio playback error: {e}")
+            logger.error(f"Audio playback error: {e}")
         
         finally:
             self.is_playing = False
@@ -164,7 +170,10 @@ class AudioPlayer:
                 # Reached the end
                 self.position = 0
                 if self._finish_callback:
-                    self._finish_callback()
+                    try:
+                        self._finish_callback()
+                    except Exception as e:
+                        logger.error(f"Finish callback error: {e}")
 
 
 class RealtimeSynthPlayer:

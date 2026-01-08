@@ -2,6 +2,8 @@
 
 import os
 import sys
+import logging
+import traceback
 from pathlib import Path
 from typing import Optional
 
@@ -42,6 +44,8 @@ from ..core import (
     RealtimeSynthPlayer,
 )
 from ..utils.constants import SAMPLE_RATE, HOP_SIZE
+
+logger = logging.getLogger(__name__)
 
 
 class AudioProcessWorker(QObject):

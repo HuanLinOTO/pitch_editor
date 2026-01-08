@@ -321,17 +321,79 @@ class PCNSFHifiGAN:
         Returns:
             Waveform [samples]
         """
+        # Smooth F0 to avoid clicks at note boundaries
+        f0_smooth = self._smooth_f0(f0)
+        
         # Convert to tensor
         mel_tensor = torch.from_numpy(mel).float().unsqueeze(0).to(self.device)  # [1, T, mels]
         mel_tensor = mel_tensor.transpose(1, 2)  # [1, mels, T]
         
-        f0_tensor = torch.from_numpy(f0).float().unsqueeze(0).to(self.device)  # [1, T]
+        f0_tensor = torch.from_numpy(f0_smooth).float().unsqueeze(0).to(self.device)  # [1, T]
         
         # Generate
         wav = self.model(mel_tensor, f0_tensor)
         wav = wav.squeeze(0).squeeze(0).cpu().numpy()
         
         return wav
+    
+    def _smooth_f0(self, f0: np.ndarray, smooth_frames: int = 3) -> np.ndarray:
+        """
+        Smooth F0 to avoid abrupt changes that cause clicks.
+        
+        Args:
+            f0: F0 values [T] in Hz
+            smooth_frames: Number of frames to smooth over
+        
+        Returns:
+            Smoothed F0 values
+        """
+        f0_smooth = f0.copy()
+        
+        # First, interpolate unvoiced regions to avoid sudden 0->value transitions
+        voiced = f0 > 0
+        if not np.any(voiced):
+            return f0_smooth
+        
+        # Find voiced indices
+        voiced_indices = np.where(voiced)[0]
+        
+        # Linear interpolation for unvoiced regions
+        f0_interp = np.interp(
+            np.arange(len(f0)),
+            voiced_indices,
+            f0[voiced_indices]
+        )
+        
+        # Keep original values for voiced, use interpolated for boundaries
+        # Apply a small smoothing window at transitions
+        f0_smooth = f0.copy()
+        
+        # Find transition points (voiced to unvoiced or unvoiced to voiced)
+        voiced_int = voiced.astype(int)
+        transitions = np.where(np.diff(voiced_int) != 0)[0]
+        
+        # Smooth around each transition
+        for t in transitions:
+            start = max(0, t - smooth_frames)
+            end = min(len(f0), t + smooth_frames + 2)
+            
+            # Use interpolated values in transition region
+            # But blend with original where voiced
+            for i in range(start, end):
+                if i < len(f0):
+                    if f0[i] == 0:
+                        # Unvoiced: use interpolated value (helps with phase continuity)
+                        f0_smooth[i] = f0_interp[i]
+                    else:
+                        # Voiced: keep original but apply small median smoothing
+                        window_start = max(0, i - 1)
+                        window_end = min(len(f0), i + 2)
+                        window = f0[window_start:window_end]
+                        window_voiced = window[window > 0]
+                        if len(window_voiced) > 0:
+                            f0_smooth[i] = np.median(window_voiced)
+        
+        return f0_smooth.astype(np.float32)
     
     @torch.no_grad()
     def infer_with_pitch_shift(

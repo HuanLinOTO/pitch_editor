@@ -1,5 +1,6 @@
 """Piano Roll widget for pitch editing."""
 
+import logging
 from PyQt6.QtWidgets import (
     QWidget, QGraphicsView, QGraphicsScene, QGraphicsRectItem,
     QGraphicsPathItem, QGraphicsLineItem, QGraphicsTextItem,
@@ -23,6 +24,8 @@ from ..utils.constants import (
     HOP_SIZE, SAMPLE_RATE
 )
 from ..models import Note, Project
+
+logger = logging.getLogger(__name__)
 
 
 class NoteItem(QGraphicsRectItem):
@@ -67,48 +70,58 @@ class NoteItem(QGraphicsRectItem):
         super().hoverLeaveEvent(event)
     
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = True
-            self._drag_start_pos = event.scenePos()
-            self._original_pitch_offset = self.note.pitch_offset
-            self._original_y = self.rect().y()
-            
-            # Select this note
-            self.note.selected = True
-            self.update_appearance()
-            self.scene_ref.note_selected.emit(self.note)
-        super().mousePressEvent(event)
+        try:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._dragging = True
+                self._drag_start_pos = event.scenePos()
+                self._original_pitch_offset = self.note.pitch_offset
+                self._original_y = self.rect().y()
+                
+                # Select this note
+                self.note.selected = True
+                self.update_appearance()
+                if self.scene_ref:
+                    self.scene_ref.note_selected.emit(self.note)
+            super().mousePressEvent(event)
+        except Exception as e:
+            logger.error(f"Error in NoteItem.mousePressEvent: {e}")
     
     def mouseMoveEvent(self, event):
-        if self._dragging:
-            # Calculate vertical movement in semitones
-            delta_y = event.scenePos().y() - self._drag_start_pos.y()
-            delta_semitones = -delta_y / self.scene_ref.pixels_per_semitone
-            
-            # Update note pitch offset
-            self.note.pitch_offset = self._original_pitch_offset + delta_semitones
-            
-            # Update visual position
-            new_y = self._original_y + delta_y
-            rect = self.rect()
-            self.setRect(rect.x(), new_y, rect.width(), rect.height())
-            
-            # Emit signal
-            self.scene_ref.pitch_edited.emit()
-        else:
-            super().mouseMoveEvent(event)
+        try:
+            if self._dragging and self.scene_ref:
+                # Calculate vertical movement in semitones
+                delta_y = event.scenePos().y() - self._drag_start_pos.y()
+                delta_semitones = -delta_y / self.scene_ref.pixels_per_semitone
+                
+                # Update note pitch offset
+                self.note.pitch_offset = self._original_pitch_offset + delta_semitones
+                
+                # Update visual position
+                new_y = self._original_y + delta_y
+                rect = self.rect()
+                self.setRect(rect.x(), new_y, rect.width(), rect.height())
+                
+                # Emit signal
+                self.scene_ref.pitch_edited.emit()
+            else:
+                super().mouseMoveEvent(event)
+        except Exception as e:
+            logger.error(f"Error in NoteItem.mouseMoveEvent: {e}")
     
     def mouseReleaseEvent(self, event):
-        was_dragging = self._dragging
-        self._dragging = False
-        
-        if was_dragging:
-            # Schedule scene rebuild after event processing is done
-            # This avoids deleting the item while it's still processing events
-            from PyQt6.QtCore import QTimer
-            QTimer.singleShot(0, self.scene_ref.rebuild_scene)
-        else:
-            super().mouseReleaseEvent(event)
+        try:
+            was_dragging = self._dragging
+            self._dragging = False
+            
+            if was_dragging and self.scene_ref:
+                # Schedule scene rebuild after event processing is done
+                # This avoids deleting the item while it's still processing events
+                from PyQt6.QtCore import QTimer
+                QTimer.singleShot(0, self.scene_ref.rebuild_scene)
+            else:
+                super().mouseReleaseEvent(event)
+        except Exception as e:
+            logger.error(f"Error in NoteItem.mouseReleaseEvent: {e}")
 
 
 class PitchCurveItem(QGraphicsPathItem):
