@@ -1,0 +1,26 @@
+[project]
+name = "pitch-editor"
+version = "0.1.0"
+description = "A Melodyne-like pitch editing software based on PC-NSF-HiFiGAN vocoder"
+readme = "README.md"
+requires-python = ">=3.12, <3.13"
+dependencies = [
+    "librosa>=0.11.0",
+    "matplotlib>=3.10.8",
+    "numpy>=2.3.5",
+    "praat-parselmouth>=0.4.7",
+    "pyqt6>=6.10.1",
+    "scipy>=1.16.3",
+    "sounddevice>=0.5.3",
+    "soundfile>=0.13.1",
+    "torch>=2.0.0",
+]
+
+[[tool.uv.index]]
+name = "pytorch"
+url = "https://download.pytorch.org/whl/cu121"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch" }
+
